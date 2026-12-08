@@ -2,24 +2,25 @@
 
 Responsive football + NBA dashboard built with FastAPI.
 
-## Features
-- Football competitions: Premier League, La Liga, Bundesliga, Serie A, Ligue 1 and UEFA Champions League.
-- Football-data.org integration using the X-Auth-Token header.
-- BALLDONTLIE NBA games integration.
-- Secret-safe provider status endpoint.
-- Render deployment blueprint.
+## Included
+- Football competitions: EPL, La Liga, Bundesliga, Serie A, Ligue 1, UEFA Champions League.
+- Football-data.org API integration using the X-Auth-Token header.
+- BALLDONTLIE NBA games integration using the Authorization header.
+- Provider status endpoint that never reveals secret values.
+- Render Blueprint for deployment.
 
 ## Run locally
-
 ```bash
 python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
+cp .env.example .env
 uvicorn main:app --reload
 ```
 
-Set FOOTBALL_DATA_TOKEN and BALLDONTLIE_API_KEY as environment variables. Never commit real API keys or .env files.
+Set FOOTBALL_DATA_TOKEN and BALLDONTLIE_API_KEY as private environment variables. Never commit real keys.
 
-## API endpoints
+## API routes
 - GET /api/health
 - GET /api/providers/status
 - GET /api/football?league=EPL
@@ -27,5 +28,4 @@ Set FOOTBALL_DATA_TOKEN and BALLDONTLIE_API_KEY as environment variables. Never 
 - GET /api/model/status
 - GET /api/predict?sport=football&home_team=Arsenal&away_team=Chelsea
 
-## Prediction integrity
-Predictions are intentionally disabled until verified historical data is collected and chronological backtesting is completed. The app does not fabricate probabilities or scores. Free provider tiers may have rate limits and delayed or limited data.
+Predictions are deliberately disabled until verified historical data is loaded and chronological backtesting is completed. Free data plans have limits and may delay some information.
