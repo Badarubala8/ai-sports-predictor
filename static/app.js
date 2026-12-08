@@ -8,3 +8,11 @@ document.getElementById("loadPredictions").onclick=()=>load("/api/predictions/fo
 document.getElementById("loadFootball").onclick=()=>load("/api/football?league="+encodeURIComponent(document.getElementById("league").value),"footballOut",footballMarkup,"loadFootball");
 document.getElementById("loadNBA").onclick=()=>{const d=document.getElementById("gameDate").value;load("/api/basketball"+(d?"?game_date="+encodeURIComponent(d):""),"nbaOut",nbaMarkup,"loadNBA")};
 fetch("/api/health").then(r=>r.json()).then(d=>document.getElementById("health").textContent="API status: "+d.status).catch(()=>document.getElementById("health").textContent="API unavailable");
+
+function benchmarkMarkup(d){
+ if(!d.configured)return '<p class="empty">'+esc(d.message||"Odds comparison is not configured.")+'</p>';
+ const rows=d.events||[];
+ if(!rows.length)return '<p class="empty">No matching SportyBet 1X2 odds were returned for this competition. Try again later.</p>';
+ return '<div class="result-head">'+rows.length+' SportyBet market comparisons · Nigeria</div>'+rows.map(e=>'<div class="match"><div class="match-meta">'+esc(dateText(e.commence_time))+'</div><div class="teams"><strong>'+esc(e.home_team)+'</strong><span class="score">VS</span><strong>'+esc(e.away_team)+'</strong></div><p class="prob">SportyBet odds: '+esc(JSON.stringify(e.sportybet_odds))+'</p><p class="match-meta">Market probabilities: Home '+esc(e.market_probabilities.home)+'% · Draw '+esc(e.market_probabilities.draw)+'% · Away '+esc(e.market_probabilities.away)+'%</p>'+(e.model_match?'<p class="match-meta">Our model: Home '+esc(e.model_probabilities.home)+'% · Draw '+esc(e.model_probabilities.draw)+'% · Away '+esc(e.model_probabilities.away)+'%</p>':'<p class="match-meta">No exact fixture match in our current model list.</p>')+'</div>').join("")+'<p class="match-meta">'+esc(d.message||"")+'</p>';
+}
+document.getElementById("compareSportyBet").onclick=()=>load("/api/benchmark/sportybet?league="+encodeURIComponent(document.getElementById("league").value),"oddsBenchmarkOut",benchmarkMarkup,"compareSportyBet");
