@@ -1,5 +1,5 @@
 import os
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 import httpx
 from fastapi import FastAPI, HTTPException
@@ -32,7 +32,7 @@ async def football(league: str = "EPL", date_from: Optional[date] = None, date_t
 
     # Default to the next 14 days so the dashboard does not fill with old results.
     start = date_from or date.today()
-    end = date_to or (start + __import__("datetime").timedelta(days=14))
+    end = date_to or (start + timedelta(days=14))
     if end < start:
         raise HTTPException(400, "date_to must be on or after date_from")
 
