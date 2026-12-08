@@ -6,54 +6,54 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
-app = FastAPI(title='AI Sports Predictor', version='0.2.0')
-app.mount('/static', StaticFiles(directory='static'), name='static')
-FOOTBALL_CODES = {'EPL':'PL','LaLiga':'PD','Bundesliga':'BL1','SerieA':'SA','Ligue1':'FL1','UCL':'CL'}
+app = FastAPI(title="AI Sports Predictor", version="0.2.0")
+app.mount("/static", StaticFiles(directory="static"), name="static")
+FOOTBALL_CODES = {"EPL":"PL", "LaLiga":"PD", "Bundesliga":"BL1", "SerieA":"SA", "Ligue1":"FL1", "UCL":"CL"}
 
-@app.get('/', response_class=HTMLResponse)
+@app.get("/", response_class=HTMLResponse)
 def home():
-    return FileResponse('static/index.html')
+    return FileResponse("static/index.html")
 
-@app.get('/api/health')
+@app.get("/api/health")
 def health():
-    return {'status':'ok','app':'AI Sports Predictor','version':'0.2.0'}
+    return {"status":"ok", "app":"AI Sports Predictor", "version":"0.2.0"}
 
-@app.get('/api/providers/status')
+@app.get("/api/providers/status")
 def providers():
-    return {'football_data_configured':bool(os.getenv('FOOTBALL_DATA_TOKEN')),'balldontlie_configured':bool(os.getenv('BALLDONTLIE_API_KEY')),'note':'Secret values are never returned.'}
+    return {"football_data_configured":bool(os.getenv("FOOTBALL_DATA_TOKEN")), "balldontlie_configured":bool(os.getenv("BALLDONTLIE_API_KEY")), "note":"Secret values are never returned by this endpoint."}
 
-@app.get('/api/football')
-async def football(league: str = 'EPL'):
+@app.get("/api/football")
+async def football(league: str = "EPL"):
     if league not in FOOTBALL_CODES:
-        raise HTTPException(400,'Unsupported competition')
-    token=os.getenv('FOOTBALL_DATA_TOKEN')
+        raise HTTPException(400, "Unsupported competition")
+    token = os.getenv("FOOTBALL_DATA_TOKEN")
     if not token:
-        return {'provider':'football-data.org','configured':False,'competition':league,'matches':[],'message':'Add FOOTBALL_DATA_TOKEN in hosting environment.'}
-    url=f"https://api.football-data.org/v4/competitions/{FOOTBALL_CODES[league]}/matches"
+        return {"provider":"football-data.org", "configured":False, "competition":league, "matches":[], "message":"Add FOOTBALL_DATA_TOKEN in the hosting environment."}
+    url = f"https://api.football-data.org/v4/competitions/{FOOTBALL_CODES[league]}/matches"
     async with httpx.AsyncClient(timeout=20) as client:
-        response=await client.get(url,headers={'X-Auth-Token':token})
+        response = await client.get(url, headers={"X-Auth-Token":token})
     if response.status_code >= 400:
-        raise HTTPException(response.status_code,'Football provider request failed')
-    return {'provider':'football-data.org','configured':True,'competition':league,'matches':response.json().get('matches',[])}
+        raise HTTPException(response.status_code, "Football data provider request failed")
+    return {"provider":"football-data.org", "configured":True, "competition":league, "matches":response.json().get("matches",[])}
 
-@app.get('/api/basketball')
+@app.get("/api/basketball")
 async def basketball(game_date: Optional[date] = None):
-    key=os.getenv('BALLDONTLIE_API_KEY')
+    key = os.getenv("BALLDONTLIE_API_KEY")
     if not key:
-        return {'provider':'balldontlie','configured':False,'games':[],'message':'Add BALLDONTLIE_API_KEY in hosting environment.'}
-    params={}
+        return {"provider":"balldontlie", "configured":False, "games":[], "message":"Add BALLDONTLIE_API_KEY in the hosting environment."}
+    params = {}
     if game_date:
-        params['dates[]']=game_date.isoformat()
+        params["dates[]"] = game_date.isoformat()
     async with httpx.AsyncClient(timeout=20) as client:
-        response=await client.get('https://api.balldontlie.io/v1/games',headers={'Authorization':key},params=params)
+        response = await client.get("https://api.balldontlie.io/v1/games", headers={"Authorization":key}, params=params)
     if response.status_code >= 400:
-        raise HTTPException(response.status_code,'NBA provider request failed')
-    return {'provider':'balldontlie','configured':True,'games':response.json().get('data',[])}
+        raise HTTPException(response.status_code, "NBA data provider request failed")
+    return {"provider":"balldontlie", "configured":True, "games":response.json().get("data",[])}
 
-@app.get('/api/model/status')
+@app.get("/api/model/status")
 def model_status():
-    return {'model':'baseline-not-enabled','ready':False,'reason':'Verified historical data and chronological backtesting are required before publishing predictions.'}
+    return {"model":"baseline-elo-placeholder", "ready":False, "reason":"Prediction model requires a verified historical dataset and backtesting before publishing probabilities."}
 
-@app.get('/api/predict')
-def predict(sport: str,home_team: str,away_team: str,competition: str='EPL'):
-    return {'available':False,'sport':sport,'competition':competition,'home_team':home_team,'away_team':away_team,'message':'Predictions are disabled until verified historical data is loaded and the model passes chronological backtesting.'}
+@app.get("/api/predict")
+def predict(sport: str, home_team: str, away_team: str, competition: str = "EPL"):
+    return {"available":False, "sport":sport, "competition":competition, "home_team":home_team, "away_team":away_team, "message":"Predictions are disabled until sufficient verified historical data is loaded and the model passes chronological backtesting."}
