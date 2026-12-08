@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
-app = FastAPI(title="AI Sports Predictor", version="0.2.1")
+app = FastAPI(title="AI Sports Predictor", version="0.3.1")
 PREDICTION_CACHE = {}
 PREDICTION_CACHE_TTL = 300
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -20,7 +20,7 @@ def home():
 
 @app.get("/api/health")
 def health():
-    return {"status":"ok", "app":"AI Sports Predictor", "version":"0.2.0"}
+    return {"status":"ok", "app":"AI Sports Predictor", "version":"0.3.1"}
 
 @app.get("/api/providers/status")
 def providers():
@@ -224,11 +224,80 @@ async def football_predictions(league: str = "EPL"):
     validated = bool(backtest["tested_matches"] >= 30 and backtest["brier_score"] is not None and backtest["brier_score"] < backtest["baseline_brier_score"])
     result = {
         "available":len(predictions)>0, "provider":"football-data.org", "competition":league,
-        "model":"Form + venue + head-to-head Poisson v2", "validation":"passed" if validated else "experimental",
+        "model":"Personal Football Predictor v2", "validation":"passed" if validated else "experimental",
         "backtest":backtest, "predictions":predictions,
         "message":"Experimental estimates, not guarantees. Uses venue-specific scoring, recent five-match form and limited head-to-head history. Validation requires at least 30 walk-forward matches and a better Brier score than the expanding historical-rate baseline."
     }
     PREDICTION_CACHE[league] = {"time":time.monotonic(), "data":result}
+    return result
+
+
+ODDS_BENCHMARK_CACHE = {}
+
+@app.get("/api/benchmark/sportybet")
+async def sportybet_benchmark(league: str = "EPL"):
+    if league not in FOOTBALL_CODES:
+        raise HTTPException(400, "Unsupported competition")
+    cached = ODDS_BENCHMARK_CACHE.get(league)
+    if cached and time.monotonic() - cached["time"] < 180:
+        return cached["data"]
+    key = os.getenv("ODDSRELAY_KEY")
+    if not key:
+        return {"configured":False,"provider":"OddsRelay","bookmaker":"SportyBet Nigeria",
+                "message":"Add ODDSRELAY_KEY in Render Environment to compare model probabilities with SportyBet market odds."}
+    model = await football_predictions(league)
+    params = {"region":"ng","sports":"soccer","bookmakers":"sportybet_ng","markets":"h2h","limit":100,"inPlay":"exclude"}
+    async with httpx.AsyncClient(timeout=25) as client:
+        response = await client.get("https://api.oddsrelay.io/v2/odds/raw",
+            headers={"Authorization":f"Bearer {key}","Accept-Encoding":"gzip"}, params=params)
+    if response.status_code == 429:
+        raise HTTPException(429, "Odds provider rate limit reached. Please wait before retrying.")
+    if response.status_code == 402:
+        raise HTTPException(402, "Odds provider token balance is insufficient. Check your OddsRelay usage before retrying.")
+    if response.status_code >= 400:
+        raise HTTPException(502, "Could not retrieve SportyBet odds from the odds provider.")
+    payload = response.json()
+    events = payload.get("data",[]) if isinstance(payload,dict) else []
+    model_rows = model.get("predictions",[])
+    output = []
+    for event in events:
+        home, away = event.get("home_team"), event.get("away_team")
+        if not home or not away:
+            continue
+        bookmaker = next((b for b in event.get("bookmakers",[]) if b.get("key")=="sportybet_ng"),None)
+        if not bookmaker:
+            continue
+        market = next((m for m in bookmaker.get("markets",[]) if m.get("key")=="h2h"),None)
+        if not market:
+            continue
+        raw = {}
+        for outcome in market.get("outcomes",[]):
+            name = str(outcome.get("name","")).strip().casefold()
+            price = outcome.get("price")
+            if not isinstance(price,(int,float)) or price <= 1:
+                continue
+            if name == str(home).strip().casefold(): raw["home"] = 1/price
+            elif name == str(away).strip().casefold(): raw["away"] = 1/price
+            elif name in ("draw","tie"): raw["draw"] = 1/price
+        if len(raw) != 3:
+            continue
+        margin = sum(raw.values())
+        market_probs = {k:round(v/margin*100,1) for k,v in raw.items()}
+        match = next((p for p in model_rows
+            if str(p.get("home_team","")).casefold()==str(home).casefold()
+            and str(p.get("away_team","")).casefold()==str(away).casefold()),None)
+        output.append({
+            "home_team":home,"away_team":away,"commence_time":event.get("commence_time"),
+            "sportybet_odds":{o.get("name"):o.get("price") for o in market.get("outcomes",[]) if isinstance(o.get("price"),(int,float))},
+            "market_probabilities":market_probs,
+            "model_probabilities":({"home":match.get("home_win"),"draw":match.get("draw"),"away":match.get("away_win")} if match else None),
+            "model_match":bool(match)
+        })
+    result = {"configured":True,"provider":"OddsRelay","bookmaker":"SportyBet Nigeria",
+        "region":"ng","events":output,"count":len(output),
+        "processed_at":payload.get("meta",{}).get("processed_at") if isinstance(payload,dict) else None,
+        "message":"Bookmaker implied probabilities are normalized to remove the overround. This is a market comparison, not proof of predictive accuracy or a betting recommendation."}
+    ODDS_BENCHMARK_CACHE[league] = {"time":time.monotonic(),"data":result}
     return result
 
 @app.get("/api/model/status")
