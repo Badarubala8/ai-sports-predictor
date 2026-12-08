@@ -1,4 +1,5 @@
 import os
+import time
 from datetime import date, timedelta
 from typing import Optional
 from math import exp, factorial
@@ -7,7 +8,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 
-app = FastAPI(title="AI Sports Predictor", version="0.2.0")
+app = FastAPI(title="AI Sports Predictor", version="0.2.1")
+PREDICTION_CACHE = {}
+PREDICTION_CACHE_TTL = 300
 app.mount("/static", StaticFiles(directory="static"), name="static")
 FOOTBALL_CODES = {"EPL":"PL", "LaLiga":"PD", "Bundesliga":"BL1", "SerieA":"SA", "Ligue1":"FL1", "UCL":"CL"}
 
@@ -156,6 +159,9 @@ def backtest_matches(matches):
 
 @app.get("/api/predictions/football")
 async def football_predictions(league: str = "EPL"):
+    cached = PREDICTION_CACHE.get(league)
+    if cached and time.monotonic() - cached["time"] < PREDICTION_CACHE_TTL:
+        return cached["data"]
     if league not in FOOTBALL_CODES:
         raise HTTPException(400, "Unsupported competition")
     token = os.getenv("FOOTBALL_DATA_TOKEN")
@@ -164,6 +170,8 @@ async def football_predictions(league: str = "EPL"):
     url = f"https://api.football-data.org/v4/competitions/{FOOTBALL_CODES[league]}/matches"
     async with httpx.AsyncClient(timeout=25) as client:
         response = await client.get(url, headers={"X-Auth-Token":token})
+    if response.status_code == 429:
+        raise HTTPException(429, "Football data provider rate limit reached. Please wait 60 seconds before trying again.")
     if response.status_code >= 400:
         raise HTTPException(response.status_code, "Could not retrieve historical fixtures for model")
     all_matches = response.json().get("matches", [])
@@ -193,12 +201,14 @@ async def football_predictions(league: str = "EPL"):
                 "pick":max(p, key=p.get).replace("home","Home win").replace("draw","Draw").replace("away","Away win")
             })
     validated = bool(backtest["tested_matches"] >= 30 and backtest["brier_score"] is not None and backtest["brier_score"] < backtest["baseline_brier_score"])
-    return {
+    result = {
         "available":len(predictions)>0, "provider":"football-data.org", "competition":league,
         "model":"Poisson goals baseline v1", "validation":"passed" if validated else "experimental",
         "backtest":backtest, "predictions":predictions,
         "message":"Experimental statistical estimates, not guarantees. Validation requires at least 30 walk-forward test matches and a better Brier score than the fixed baseline."
     }
+    PREDICTION_CACHE[league] = {"time":time.monotonic(), "data":result}
+    return result
 
 @app.get("/api/model/status")
 def model_status():
